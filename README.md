@@ -12,7 +12,9 @@
 
 ## 快速开始
 
-准备包含 Dart `^3.12.2` 的 Flutter SDK 和目标平台的开发工具后，在终端执行以下命令。
+Android 7.0 及以上设备可从发布页的 **Assets** 下载 APK 安装。`1.0.1` 加入从首条记录发起比差、逐笔还款汇总和日历的当日贷款状态查询。[下载 Android 发布版](https://github.com/shirulot/loan-repayment/releases/latest)
+
+从源码运行时，准备包含 Dart `^3.12.2` 的 Flutter SDK 和目标平台的开发工具，再在终端执行以下命令。
 
 ```bash
 git clone https://github.com/shirulot/loan-repayment.git
