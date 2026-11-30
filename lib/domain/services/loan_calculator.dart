@@ -5,12 +5,15 @@ import '../models/loan_models.dart';
 import '../models/loan_payment_history.dart';
 
 part 'loan_history_replay.dart';
+part 'loan_day_status.dart';
 
 class LoanCalculator {
   const LoanCalculator({this.currentDate});
 
   final DateTime? currentDate;
   static const _prepaymentInterestDayBase = 360;
+  // 与逐月计划共用计算上限，异常期数无法给出可靠的结清总额。
+  static const _maxCalculationMonths = 1200;
 
   String get startMonth => monthAt(0);
 
@@ -144,8 +147,7 @@ class LoanCalculator {
     final rows = <LoanPlanRow>[];
 
     // The limit is only a safety net for invalid configurations that cannot make progress.
-    const maxCalculationMonths = 1200;
-    for (var index = 0; index < maxCalculationMonths; index++) {
+    for (var index = 0; index < _maxCalculationMonths; index++) {
       final month = _monthAt(planStartDate, index);
       if (month == endMonth) break;
       final scheduleIndex = scheduleOffset + index;
@@ -257,7 +259,11 @@ class LoanCalculator {
       final appliedPrepayments = _applyPrepayments(
         prepayments: prepayments.isEmpty
             ? <_ScheduledPrepayment>[
-                _ScheduledPrepayment(amount: automaticAmount),
+                _ScheduledPrepayment(
+                  amount: automaticAmount,
+                  // 仅有正数预测金额时生成默认日期，避免零金额月份出现扣款日。
+                  repaymentDate: automaticAmount > 0 ? '$month-20' : null,
+                ),
               ]
             : prepayments,
         commercialBalance: math
@@ -318,10 +324,18 @@ class LoanCalculator {
           ? null
           : previousRow.nextMonthBasePayment - nextMonthBasePayment;
 
+      final normalPaymentsApplied =
+          (normalPaymentAppliedInPlanRow ? 1 : 0) +
+          appliedPrepayments.additionalNormalPayments;
+      final termsAfterPayment = math
+          .max(0, remainingTerms - normalPaymentsApplied)
+          .toInt();
+
       rows.add(
         LoanPlanRow(
           month: month,
           remainingTerms: remainingTerms,
+          remainingRepaymentBasis: (config: config, terms: termsAfterPayment),
           commercialOpening: commercialOpening,
           commercialPrincipal: commercialPrincipal,
           commercialInterest: commercialInterest,
@@ -351,12 +365,7 @@ class LoanCalculator {
 
       commercialOpening = commercialClosing;
       providentOpening = providentClosing;
-      final normalPaymentsApplied =
-          (normalPaymentAppliedInPlanRow ? 1 : 0) +
-          appliedPrepayments.additionalNormalPayments;
-      remainingTerms = math
-          .max(0, remainingTerms - normalPaymentsApplied)
-          .toInt();
+      remainingTerms = termsAfterPayment;
 
       final closingBalance = commercialClosing + providentClosing;
       if (closingBalance < 0.01) break;
@@ -366,6 +375,99 @@ class LoanCalculator {
       }
     }
     return rows;
+  }
+
+  /// 从本行还款后的余额按正常月供还到到期，未来预约及自动提前还款不参与。
+  double? expectedRemainingRepayment(
+    LoanPlanRow row, {
+    LoanPrepaymentDetail? transaction,
+  }) {
+    final commercial = transaction?.commercialClosing ?? row.commercialClosing;
+    final provident = transaction?.providentClosing ?? row.providentClosing;
+    if (commercial + provident < 0.01) return 0;
+    final basis = row.remainingRepaymentBasis;
+    if (basis == null) return null;
+    return _scheduledRepaymentTotal(
+      commercial: commercial,
+      provident: provident,
+      terms: basis.terms,
+      start: DateTime.parse('${row.month}-01'),
+      config: basis.config,
+      previous: row,
+    );
+  }
+
+  /// 放款时按原始本金走完整期限；不扣首期月供，也不套用任何提前还款。
+  double? originalExpectedInterest(
+    LoanPlanConfig config,
+    LoanInitialBalance opening,
+    LoanPlanRow first,
+  ) {
+    final firstMonth = DateTime.parse('${first.month}-01');
+    final start =
+        LoanPlanConfig.parseLoanStartDate(config.loanStartDate) ??
+        opening.date ??
+        DateTime(
+          firstMonth.year,
+          firstMonth.month - (first.isArchived ? 1 : 0),
+        );
+    // 首张实扣账单的剩余期数包含该期；校准行的期数从下月开始。
+    final monthsBeforeFirst =
+        (firstMonth.year - start.year) * 12 +
+        firstMonth.month -
+        start.month -
+        (first.isArchived ? 1 : 0);
+    final terms = config.loanTermYears > 0
+        ? (config.loanTermYears * 12).round()
+        : first.remainingTerms + math.max<int>(0, monthsBeforeFirst);
+    final conditions = config.copyWith(
+      commercialAnnualRate: first.commercialAnnualRate,
+      providentAnnualRate: first.providentAnnualRate,
+      repaymentMethod: first.repaymentMethod,
+      isPlanRepaymentMode:
+          first.remainingRepaymentBasis?.config.isPlanRepaymentMode,
+    );
+    final total = _scheduledRepaymentTotal(
+      commercial: opening.commercial,
+      provident: opening.provident,
+      terms: terms,
+      start: start,
+      config: conditions,
+    );
+    return total == null
+        ? null
+        : total - (opening.commercial + opening.provident);
+  }
+
+  /// 普通月供的同一套逐月测算同时用于初期基准和选中交易后的剩余本息。
+  double? _scheduledRepaymentTotal({
+    required double commercial,
+    required double provident,
+    required int terms,
+    required DateTime start,
+    required LoanPlanConfig config,
+    LoanPlanRow? previous,
+  }) {
+    if (commercial + provident < 0.01) return 0;
+    if (terms <= 0 || terms > _maxCalculationMonths) return null;
+    var total = commercial + provident;
+    for (var offset = 1; offset <= terms; offset++) {
+      final payment = _normalPayment(
+        commercialOpening: commercial,
+        providentOpening: provident,
+        remainingTerms: terms - offset + 1,
+        paymentMonth: _monthAt(start, offset),
+        applyTransferInterest: _usesTransfer(
+          config.isPlanRepaymentMode,
+          offset == 1 ? previous : null,
+        ),
+        config: config,
+      );
+      total += payment.commercialInterest + payment.providentInterest;
+      commercial -= payment.commercialPrincipal;
+      provident -= payment.providentPrincipal;
+    }
+    return total;
   }
 
   /// Returns the month at [index] relative to the current calendar month.

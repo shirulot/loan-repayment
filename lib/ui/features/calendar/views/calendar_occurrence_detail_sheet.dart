@@ -61,12 +61,7 @@ class CalendarOccurrenceDetailSheet extends StatelessWidget {
             const SizedBox(height: 16),
             _DetailRow('本次提前还贷', _money(prepayment.amount), emphasized: true),
             const Divider(height: 24),
-            _DetailRow(
-              '当日提前利息',
-              prepayment.interestRecorded
-                  ? _money(prepayment.interestDueNow)
-                  : '待核',
-            ),
+            _DetailRow('当日提前利息', _money(prepayment.interestForPlan)),
             if (prepayment.fromStatement && prepayment.interestRecorded)
               _DetailRow(
                 '实际扣款合计',

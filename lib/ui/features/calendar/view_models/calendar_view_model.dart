@@ -12,6 +12,7 @@ import '../../../../domain/models/calendar_models.dart';
 import '../../../../domain/models/loan_models.dart';
 import '../../../../domain/services/calendar_monthly_rule_scheduler.dart';
 import '../../../../domain/services/chinese_workday_calendar.dart';
+import '../../../../domain/services/loan_calculator.dart';
 import '../../loan/view_models/loan_planner_view_model.dart';
 
 class CalendarDayOccurrence {
@@ -126,6 +127,40 @@ class CalendarViewModel extends ChangeNotifier {
       TimeOfDayValue(_data.defaultReminderHour, _data.defaultReminderMinute);
   bool isWorkdayOn(DateTime date) => _workdayCalendar.isWorkday(date);
   String? holidayNameOn(DateTime date) => _workdayCalendar.holidayName(date);
+
+  bool get amountsMasked => _loanPlanner.amountsMasked;
+
+  /// 有银行实扣日时优先用账单，否则与日历节点共用工作日调度。
+  LoanDayStatus? loanStatusOn(DateTime date) =>
+      const LoanCalculator().dayStatus(
+        _loanPlanner.planRows,
+        date,
+        paymentDate: (row, commercial) {
+          final actual = commercial
+              ? row.commercialPaymentDate
+              : row.providentPaymentDate;
+          if (actual != null) {
+            return (date: DateTime.parse(actual), estimated: false);
+          }
+          final anchor = DateTime.parse('${row.month}-01');
+          final type = commercial
+              ? CalendarMonthlyRuleType.commercialPayment
+              : CalendarMonthlyRuleType.providentFirstWorkday;
+          final rule =
+              _data.monthlyRules
+                  .where((item) => item.type == type)
+                  .firstOrNull ??
+              CalendarMonthlyRule(
+                id: 'day-status-default',
+                type: type,
+                createdAt: anchor,
+              );
+          return (
+            date: _ruleOccurrence(rule, anchor.year, anchor.month),
+            estimated: true,
+          );
+        },
+      );
 
   List<CalendarDayOccurrence> occurrencesOn(DateTime date) {
     final day = _dateOnly(date);

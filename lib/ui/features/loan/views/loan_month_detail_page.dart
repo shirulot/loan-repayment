@@ -88,6 +88,9 @@ class _LoanMonthDetailPageState extends State<LoanMonthDetailPage> {
           });
         }
 
+        // 完整交易链用于累计已还金额，包括当前详情月之前的所有还款。
+        final lines = LoanPlanDisplayRow.expand(pages);
+        final originalInterest = widget.viewModel.originalExpectedInterest;
         return Scaffold(
           appBar: AppBar(
             title: Text('还款详情 · ${currentRow.month}'),
@@ -131,12 +134,7 @@ class _LoanMonthDetailPageState extends State<LoanMonthDetailPage> {
                     onPageChanged: (index) => _changePage(pages, index),
                     itemBuilder: (context, index) {
                       final row = pages[index];
-                      // 明细与计划表使用同一相邻行，跨月时保留上个月的最后一笔。
-                      final nearby = LoanPlanDisplayRow.expand([
-                        if (index > 0) pages[index - 1],
-                        row,
-                      ]);
-                      final displayed = nearby
+                      final displayed = lines
                           .where((line) => identical(line.row, row))
                           .toList();
                       // 月详情另有按整月汇总的“下月基础月供减少”，保留这项月度指标。
@@ -147,6 +145,7 @@ class _LoanMonthDetailPageState extends State<LoanMonthDetailPage> {
                         key: ValueKey<String>('month-detail-${row.month}'),
                         row: row,
                         displayed: displayed,
+                        originalExpectedInterest: originalInterest,
                         amountsMasked: widget.viewModel.amountsMasked,
                         nextMonthBasePaymentReduction:
                             next?.nextMonthBasePaymentReduction,

@@ -54,6 +54,10 @@ class _LoanPlanDetailPageState extends State<LoanPlanDetailPage> {
   LoanPlanDisplayRow? _firstComparisonRow;
   Widget? _retainedContent;
 
+  /// 默认定位本月首笔；显式月份优先，滚动定位与点选高亮各自独立。
+  String get _targetMonth =>
+      widget.initialMonth ?? widget.viewModel.currentMonth;
+
   @override
   void initState() {
     super.initState();
@@ -129,6 +133,9 @@ class _LoanPlanDetailPageState extends State<LoanPlanDetailPage> {
     }
     if (oldWidget.initialMonth != widget.initialMonth) {
       _highlightedMonth = widget.initialMonth;
+    }
+    if (widget.active &&
+        (!oldWidget.active || oldWidget.initialMonth != widget.initialMonth)) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _scrollToInitialMonth(),
       );
@@ -143,7 +150,7 @@ class _LoanPlanDetailPageState extends State<LoanPlanDetailPage> {
   }
 
   Future<void> _scrollToInitialMonth() async {
-    if (widget.initialMonth == null) return;
+    if (!mounted || !widget.active) return;
     final targetContext = _targetRowKey.currentContext;
     if (targetContext == null) return;
     await Scrollable.ensureVisible(
@@ -193,6 +200,7 @@ class _LoanPlanDetailPageState extends State<LoanPlanDetailPage> {
         builder: (_) => LoanPlanComparisonPage(
           first: first,
           second: row,
+          originalExpectedInterest: widget.viewModel.originalExpectedInterest,
           amountsMasked: widget.viewModel.amountsMasked,
         ),
       ),
@@ -209,6 +217,29 @@ class _LoanPlanDetailPageState extends State<LoanPlanDetailPage> {
             icon: icon,
             label: Text(label),
           );
+  }
+
+  Widget _selectFirstButton({bool compact = false}) {
+    const label = '选中首条';
+    final rows = widget.viewModel.planRows;
+    final first = rows.firstOrNull;
+    final canCompare =
+        first != null &&
+        (rows.length > 1 || first.prepaymentDetails.length > 1);
+    // 只展开首月，和表格共用逐笔顺序；不需要滚回表头，也不必先进入比差。
+    final onPressed = canCompare
+        ? () => setState(() {
+            _comparing = true;
+            _firstComparisonRow = LoanPlanDisplayRow.expand([first]).first;
+          })
+        : null;
+    return compact
+        ? IconButton(
+            tooltip: label,
+            onPressed: onPressed,
+            icon: const Icon(Icons.first_page),
+          )
+        : TextButton(onPressed: onPressed, child: const Text(label));
   }
 
   Future<void> _openColumnSettings() async {
@@ -443,6 +474,7 @@ class _LoanPlanDetailPageState extends State<LoanPlanDetailPage> {
                         icon: const Icon(Icons.view_column_outlined),
                       ),
                     if (compactHeader) _comparisonButton(compact: true),
+                    if (compactHeader) _selectFirstButton(compact: true),
                     if (compactHeader &&
                         !_comparing &&
                         constraints.maxWidth >= 520)
@@ -497,6 +529,7 @@ class _LoanPlanDetailPageState extends State<LoanPlanDetailPage> {
                       ),
                     ),
                     _comparisonButton(),
+                    _selectFirstButton(),
                     OutlinedButton.icon(
                       onPressed: _openColumnSettings,
                       icon: const Icon(Icons.view_column_outlined, size: 18),
@@ -552,7 +585,7 @@ class _LoanPlanDetailPageState extends State<LoanPlanDetailPage> {
                               viewModel: widget.viewModel,
                               visibleColumns: _visibleColumns,
                               amountsMasked: widget.viewModel.amountsMasked,
-                              targetMonth: widget.initialMonth,
+                              targetMonth: _targetMonth,
                               targetRowKey: _targetRowKey,
                               isSelected: _isSelected,
                               onRowTap: _tapRow,

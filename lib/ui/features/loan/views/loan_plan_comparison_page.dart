@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'loan_plan_comparison_totals.dart';
 import 'loan_plan_display_row.dart';
 import 'loan_plan_formatters.dart';
 
@@ -10,56 +11,104 @@ class LoanPlanComparisonPage extends StatefulWidget {
     required this.first,
     required this.second,
     required this.amountsMasked,
+    required this.originalExpectedInterest,
   });
 
   final LoanPlanDisplayRow first;
   final LoanPlanDisplayRow second;
   final bool amountsMasked;
+  final double? originalExpectedInterest;
 
   @override
   State<LoanPlanComparisonPage> createState() => _LoanPlanComparisonPageState();
 }
 
 class _LoanPlanComparisonPageState extends State<LoanPlanComparisonPage> {
-  // 高亮随本次比较页面释放，使用字段标识使滚动后仍能定位同一行。
-  LoanPlanColumnKey? _highlighted;
+  // 比差只保留选定的业务指标，独立于计划表的列设置。
+  static const _columns = [
+    LoanPlanColumnKey.commercialPayment,
+    LoanPlanColumnKey.commercialPrincipal,
+    LoanPlanColumnKey.commercialInterest,
+    LoanPlanColumnKey.providentPayment,
+    LoanPlanColumnKey.providentPrincipal,
+    LoanPlanColumnKey.providentInterest,
+    LoanPlanColumnKey.totalPayment,
+    LoanPlanColumnKey.nextMonthBasePayment,
+    LoanPlanColumnKey.commercialBalance,
+    LoanPlanColumnKey.providentBalance,
+    LoanPlanColumnKey.totalBalance,
+  ];
 
-  String _difference(
-    LoanPlanColumnKey column,
+  String? _highlighted;
+
+  /// 金额先按显示精度取到分。
+  List<String> _moneyFields(
+    String label,
     LoanPlanCellValue a,
     LoanPlanCellValue b,
   ) {
-    if (widget.amountsMasked && (a.private || b.private)) return '****';
-    if (a.amount case final firstAmount?) {
-      final secondAmount = b.amount;
-      if (secondAmount == null) return '—';
-      final delta = loanDisplayedDifference(secondAmount, firstAmount);
-      return '${delta > 0 ? '+' : ''}${formatLoanMoney(delta)}';
+    final masked = widget.amountsMasked;
+    final String difference;
+    if (masked) {
+      difference = '****';
+    } else if ((a.amount, b.amount) case (final left?, final right?)) {
+      final delta = loanDisplayedDifference(right, left);
+      difference = '${delta > 0 ? '+' : ''}${formatLoanMoney(delta)}';
+    } else {
+      difference = '—';
     }
-    final left = a.text;
-    final right = b.text;
-    if (left == null || right == null || left == '—' || right == '—') {
-      return '—';
-    }
-    if (column == LoanPlanColumnKey.repaymentDate) {
-      final from = DateTime.tryParse('${left}T00:00:00Z');
-      final to = DateTime.tryParse('${right}T00:00:00Z');
-      if (from == null || to == null) return '—';
-      final days = to.difference(from).inDays;
-      return '${days > 0 ? '+' : ''}$days 天';
-    }
-    if (column == LoanPlanColumnKey.gregorianMonth) {
-      final from = DateTime.parse('$left-01');
-      final to = DateTime.parse('$right-01');
-      final months = (to.year - from.year) * 12 + to.month - from.month;
-      return '${months > 0 ? '+' : ''}$months 个月';
-    }
-    return left == right ? '相同' : '不同';
+    return [label, a.display(masked), b.display(masked), difference];
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final first = widget.first;
+    final second = widget.second;
+    final a = LoanPlanComparisonTotals.through(first);
+    final b = LoanPlanComparisonTotals.through(second);
+    final from = DateTime.parse('${first.row.month}-01');
+    final to = DateTime.parse('${second.row.month}-01');
+    final months = (to.year - from.year) * 12 + to.month - from.month;
+    final firstRepayment = a.repaymentFields(
+      first,
+      originalExpectedInterest: widget.originalExpectedInterest,
+    );
+    final secondRepayment = b.repaymentFields(
+      second,
+      originalExpectedInterest: widget.originalExpectedInterest,
+    );
+    final rows = [
+      [
+        LoanPlanColumnKey.gregorianMonth.label,
+        first.row.month,
+        second.row.month,
+        '${months > 0 ? '+' : ''}$months 个月',
+      ],
+      _moneyFields(
+        '月供利息总额',
+        LoanPlanCellValue.money(first.monthlyInterest),
+        LoanPlanCellValue.money(second.monthlyInterest),
+      ),
+      _moneyFields(
+        '月供本金合计',
+        LoanPlanCellValue.money(first.monthlyPrincipal),
+        LoanPlanCellValue.money(second.monthlyPrincipal),
+      ),
+      _moneyFields(
+        '累计利息',
+        LoanPlanCellValue.money(a.interest),
+        LoanPlanCellValue.money(b.interest),
+      ),
+      for (final field in firstRepayment.entries)
+        _moneyFields(field.key, field.value, secondRepayment[field.key]!),
+      for (final column in _columns)
+        _moneyFields(
+          column.label,
+          first.valueFor(column),
+          second.valueFor(column),
+        ),
+    ];
     Widget line(List<String> fields, {bool header = false}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
@@ -116,13 +165,12 @@ class _LoanPlanComparisonPageState extends State<LoanPlanComparisonPage> {
             const Divider(height: 1),
             Expanded(
               child: ListView.separated(
-                itemCount: LoanPlanColumnKey.values.length,
+                itemCount: rows.length,
                 separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (context, index) {
-                  final column = LoanPlanColumnKey.values[index];
-                  final a = widget.first.valueFor(column);
-                  final b = widget.second.valueFor(column);
-                  final selected = _highlighted == column;
+                  final fields = rows[index];
+                  final label = fields.first;
+                  final selected = _highlighted == label;
                   return Semantics(
                     selected: selected,
                     child: Material(
@@ -131,14 +179,9 @@ class _LoanPlanComparisonPageState extends State<LoanPlanComparisonPage> {
                           : Colors.transparent,
                       child: InkWell(
                         onTap: () => setState(
-                          () => _highlighted = selected ? null : column,
+                          () => _highlighted = selected ? null : label,
                         ),
-                        child: line([
-                          column.label,
-                          a.display(widget.amountsMasked),
-                          b.display(widget.amountsMasked),
-                          _difference(column, a, b),
-                        ]),
+                        child: line(fields),
                       ),
                     ),
                   );

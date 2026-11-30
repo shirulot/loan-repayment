@@ -46,7 +46,10 @@ String formatLoanMoneyProtected(
       : formatLoanMoney(value ?? 0);
 }
 
+/// 汇总与比差均使用界面展示的分位精度。
+double loanDisplayedAmount(double value) =>
+    double.parse(value.toStringAsFixed(2));
+
 /// 差额与表中已显示的两位小数对应，避免内部高精度使结果相差一分。
 double loanDisplayedDifference(double left, double right) =>
-    double.parse(left.toStringAsFixed(2)) -
-    double.parse(right.toStringAsFixed(2));
+    loanDisplayedAmount(left) - loanDisplayedAmount(right);

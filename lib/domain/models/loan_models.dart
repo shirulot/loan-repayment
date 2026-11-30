@@ -550,6 +550,7 @@ class LoanPlanRow {
     this.commercialAnnualRateInferred = false,
     this.providentAnnualRateInferred = false,
     required this.remainingTerms,
+    this.remainingRepaymentBasis,
     required this.commercialOpening,
     required this.commercialPrincipal,
     required this.commercialInterest,
@@ -592,6 +593,9 @@ class LoanPlanRow {
   final bool commercialAnnualRateInferred;
   final bool providentAnnualRateInferred;
   final int remainingTerms;
+
+  /// 当期实际使用的计息配置和正常扣款后的剩余期数，供逐笔余额推算至到期。
+  final ({LoanPlanConfig config, int terms})? remainingRepaymentBasis;
   final double commercialOpening;
   final double commercialPrincipal;
   final double commercialInterest;
@@ -634,6 +638,14 @@ class LoanPlanRow {
 
   double get totalBalance => commercialClosing + providentClosing;
 
+  /// 月汇总保留已知利息，只补入历史账单中缺失的部分。
+  double get prepaymentInterestForPlan => prepaymentDetails.fold(
+    prepaymentInterestDueNow,
+    (sum, detail) => detail.interestRecorded
+        ? sum
+        : sum + detail.estimatedUnrecordedInterest,
+  );
+
   bool get prepaymentInterestRecorded =>
       prepaymentDetails.every((detail) => detail.interestRecorded);
 
@@ -649,6 +661,7 @@ class LoanPrepaymentDetail {
     required this.repaymentDate,
     required this.interestDueNow,
     this.interestRecorded = true,
+    this.estimatedUnrecordedInterest = 0,
     this.fromStatement = false,
     this.basePaymentBefore,
     required this.nextMonthDeferredInterest,
@@ -670,6 +683,13 @@ class LoanPrepaymentDetail {
   final String? repaymentDate;
   final double interestDueNow;
   final bool interestRecorded;
+
+  /// 账单缺息时用于展示和测算，实扣凭证仍保留原始状态。
+  final double estimatedUnrecordedInterest;
+
+  /// 实录零元也是有效金额，仅在缺少实录时取估算利息。
+  double get interestForPlan =>
+      interestRecorded ? interestDueNow : estimatedUnrecordedInterest;
 
   /// 银行实扣凭证与后补的测算交易在日历中保留各自来源。
   final bool fromStatement;

@@ -12,6 +12,7 @@ class CalendarDayPanel extends StatelessWidget {
     required this.isWorkday,
     required this.holidayName,
     required this.onAddNote,
+    required this.onViewLoanStatus,
     required this.onMarkAllRead,
     required this.onOpenOccurrence,
     required this.deleteAction,
@@ -23,6 +24,7 @@ class CalendarDayPanel extends StatelessWidget {
   final bool isWorkday;
   final String? holidayName;
   final VoidCallback onAddNote;
+  final VoidCallback onViewLoanStatus;
   final VoidCallback onMarkAllRead;
   final ValueChanged<CalendarDayOccurrence> onOpenOccurrence;
   final VoidCallback? Function(CalendarDayOccurrence) deleteAction;
@@ -90,6 +92,11 @@ class CalendarDayPanel extends StatelessWidget {
                 label: const Text('全部已读'),
               ),
           ],
+        ),
+        OutlinedButton.icon(
+          onPressed: onViewLoanStatus,
+          icon: const Icon(Icons.account_balance_outlined),
+          label: const Text('查看当日贷款状态'),
         ),
         if (occurrences.isEmpty)
           Padding(

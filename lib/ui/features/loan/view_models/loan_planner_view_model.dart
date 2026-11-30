@@ -76,6 +76,19 @@ class LoanPlannerViewModel extends ChangeNotifier {
         provident: _config.providentOpeningBalance,
       );
 
+  /// 已保存的初期本金优先，旧计划从最早一期扣款前的本金估算。
+  double? get originalExpectedInterest {
+    final first = _rows.firstOrNull;
+    if (first == null) return null;
+    final opening =
+        _recordedInitialBalance ??
+        LoanInitialBalance(
+          commercial: first.commercialOpening,
+          provident: first.providentOpening,
+        );
+    return _calculator.originalExpectedInterest(_config, opening, first);
+  }
+
   /// 首页、计划表和日历共同使用已按账单期末余额接续的还款计划。
   List<LoanPlanRow> get planRows => _rows;
 
@@ -121,10 +134,13 @@ class LoanPlannerViewModel extends ChangeNotifier {
   int get actualOverrideCount =>
       _actualPrepayments.values.where((value) => value != null).length;
 
+  /// 计划定位与预测月份共用计算器的本地日期。
+  String get currentMonth => _calculator.startMonth;
+
   LoanPlanRow? get _currentPlanRow {
-    final currentMonth = _calculator.monthAt(0);
+    final month = currentMonth;
     for (final row in _rows) {
-      if (row.month == currentMonth) return row;
+      if (row.month == month) return row;
     }
     return null;
   }
@@ -227,11 +243,13 @@ class LoanPlannerViewModel extends ChangeNotifier {
 
     final today = _calculator.calculationDate;
     for (final detail in currentRow.prepaymentDetails) {
+      // 自动预测的默认日期只用于测算，当天过去也不能扣减实际余额。
+      if (!detail.isRecorded) continue;
       final date = LoanPlanConfig.parseLoanStartDate(
         detail.repaymentDate ?? '',
       );
       // 仅旧版按月实还可能缺少日期；有日期的交易在还款日计入当前余额。
-      final undatedRecord = detail.isRecorded && date == null;
+      final undatedRecord = date == null;
       final isDue = date != null && !date.isAfter(today);
       if (!undatedRecord && !isDue) continue;
 
@@ -299,8 +317,7 @@ class LoanPlannerViewModel extends ChangeNotifier {
     return candidates.isEmpty ? null : candidates.first;
   }
 
-  /// The home summary follows the repayment table: use the latest dated entry
-  /// that is not later than today, whether it is planned or already settled.
+  /// 首页最近一笔还款取截至今天的录入记录，自动测算不计入。
   RecentPrepayment? get latestPrepaymentOnOrBeforeToday {
     final today = DateTime(
       calculationDate.year,
@@ -311,6 +328,7 @@ class LoanPlannerViewModel extends ChangeNotifier {
     DateTime? latestDate;
     for (final row in _rows) {
       for (final detail in row.prepaymentDetails) {
+        if (!detail.isRecorded) continue;
         final date = LoanPlanConfig.parseLoanStartDate(
           detail.repaymentDate ?? '',
         );
@@ -437,9 +455,7 @@ class LoanPlannerViewModel extends ChangeNotifier {
       add('月供合计', row.totalPayment);
       add('总额减少', row.totalReduction);
       add('还款金额', row.usedPrepayment);
-      if (row.prepaymentInterestRecorded) {
-        add('当日提前利息', row.prepaymentInterestDueNow);
-      }
+      add('当日提前利息', row.prepaymentInterestForPlan);
       add('转息前月供', row.nextMonthBasePayment);
       add('转息差额', row.transferDifference);
       add('转息前月供减少', row.nextMonthBasePaymentReduction);

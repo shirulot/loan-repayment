@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../domain/models/calendar_models.dart';
 import '../view_models/calendar_view_model.dart';
 import 'calendar_day_panel.dart';
+import 'calendar_loan_status_sheet.dart';
 import 'calendar_layout_style.dart';
 import 'calendar_event_editor_sheet.dart';
 import 'calendar_month_grid.dart';
@@ -228,6 +229,23 @@ class _CalendarPageState extends State<CalendarPage> {
     );
   }
 
+  void _openLoanStatus() {
+    // 弹窗锁定点开时的日期，并沿用应用的金额脱敏设置。
+    final date = _selectedDate;
+    final status = viewModel.loanStatusOn(date);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => CalendarLoanStatusSheet(
+        date: date,
+        status: status,
+        amountsMasked: viewModel.amountsMasked,
+      ),
+    );
+  }
+
   Widget _dayPanel({bool wide = false}) => CalendarDayPanel(
     selectedDate: _selectedDate,
     occurrences: viewModel.occurrencesOn(_selectedDate),
@@ -235,6 +253,7 @@ class _CalendarPageState extends State<CalendarPage> {
     holidayName: viewModel.holidayNameOn(_selectedDate),
     outlinedOccurrences: wide,
     onAddNote: () => _openEditor(),
+    onViewLoanStatus: _openLoanStatus,
     onMarkAllRead: viewModel.markAllRead,
     onOpenOccurrence: _openOccurrence,
     deleteAction: (occurrence) => switch (occurrence) {

@@ -120,7 +120,16 @@ class LoanPlanDisplayRow {
     return '${row.month} 第 $index 笔提前还款';
   }
 
-  /// 表格与即时比差共用逐笔取值，保留未知金额、零值和待核利息的区别。
+  /// 比差页按本行展示的两类月供合计，同月后续交易沿用本笔扣款前的月供预览。
+  double get monthlyInterest =>
+      valueFor(LoanPlanColumnKey.commercialInterest).amount! +
+      valueFor(LoanPlanColumnKey.providentInterest).amount!;
+
+  double get monthlyPrincipal =>
+      valueFor(LoanPlanColumnKey.commercialPrincipal).amount! +
+      valueFor(LoanPlanColumnKey.providentPrincipal).amount!;
+
+  /// 表格与即时比差共用逐笔取值，保留未知金额与零值的区别。
   LoanPlanCellValue valueFor(LoanPlanColumnKey column) {
     final prepayment = this.prepayment;
     // 月供只反映此前交易；本笔扣减只进入本行余额。
@@ -154,10 +163,8 @@ class LoanPlanDisplayRow {
         : row.totalPayment;
     late final basePayment =
         prepayment?.basePaymentBefore ?? row.nextMonthBasePayment;
-    late final interestRecorded =
-        prepayment?.interestRecorded ?? row.prepaymentInterestRecorded;
     late final prepaymentInterest =
-        prepayment?.interestDueNow ?? row.prepaymentInterestDueNow;
+        prepayment?.interestForPlan ?? row.prepaymentInterestForPlan;
     final repaymentAmount = prepayment?.amount ?? row.usedPrepayment;
     late final repaymentDate =
         prepayment?.repaymentDate ??
@@ -247,9 +254,8 @@ class LoanPlanDisplayRow {
         dashWhenZero: true,
       ),
       LoanPlanColumnKey.prepaymentInterest => LoanPlanCellValue.money(
-        interestRecorded ? prepaymentInterest : null,
-        dashWhenZero: true,
-        pending: !interestRecorded,
+        prepaymentInterest,
+        dashWhenZero: repaymentAmount == 0,
       ),
       LoanPlanColumnKey.nextMonthBasePayment => LoanPlanCellValue.money(
         basePayment,
@@ -280,26 +286,20 @@ class LoanPlanDisplayRow {
 }
 
 class LoanPlanCellValue {
-  const LoanPlanCellValue.money(
-    this.amount, {
-    this.dashWhenZero = false,
-    this.pending = false,
-  }) : text = null,
-       private = true;
+  const LoanPlanCellValue.money(this.amount, {this.dashWhenZero = false})
+    : text = null,
+      private = true;
   const LoanPlanCellValue.text(this.text, {this.private = false})
     : amount = null,
-      pending = false,
       dashWhenZero = false;
 
   final double? amount;
   final String? text;
   final bool private;
   final bool dashWhenZero;
-  final bool pending;
 
   String display(bool masked) {
     if (private && masked) return '****';
-    if (pending) return '待核';
     if (amount case final value?) {
       return formatLoanMoneyProtected(
         value,

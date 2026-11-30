@@ -22,6 +22,7 @@ extension LoanHistoryReplay on LoanCalculator {
       commercialAnnualRate: bill.commercial.annualRate ?? 0,
       providentAnnualRate: bill.provident.annualRate ?? 0,
       repaymentMethod: method,
+      isPlanRepaymentMode: manual,
     );
     double money(double x) => (x * 100).round() / 100;
     double? difference(double? last, double value) =>
@@ -142,18 +143,24 @@ extension LoanHistoryReplay on LoanCalculator {
               commercialOpening - commercialPrepaid,
               providentOpening - providentPrepaid,
             );
-      final due = bank != null
-          ? bank.interest
-          : _interestDueOnRepaymentDay(
-                  prepayment: c,
-                  annualRate: period.commercialAnnualRate,
-                  prepaymentDate: e.date,
-                ) +
-                _interestDueOnRepaymentDay(
-                  prepayment: p,
-                  annualRate: period.providentAnnualRate,
-                  prepaymentDate: e.date,
-                );
+      // 账单缺息时优先按历史利率估算，无法反推才借用配置利率。
+      // 本地补录沿用本期原有计息口径，银行实扣（含零元）优先。
+      late final estimatedInterest =
+          _interestDueOnRepaymentDay(
+            prepayment: c,
+            annualRate:
+                bill.commercial.annualRate ??
+                (bank == null ? 0 : config.commercialAnnualRate),
+            prepaymentDate: e.date,
+          ) +
+          _interestDueOnRepaymentDay(
+            prepayment: p,
+            annualRate:
+                bill.provident.annualRate ??
+                (bank == null ? 0 : config.providentAnnualRate),
+            prepaymentDate: e.date,
+          );
+      final due = bank == null ? estimatedInterest : bank.interest;
       commercialClosing = money(commercialClosing - c);
       providentClosing = money(providentClosing - p);
       commercialPrepaid = money(commercialPrepaid + c);
@@ -167,6 +174,7 @@ extension LoanHistoryReplay on LoanCalculator {
           repaymentDate: e.date,
           interestDueNow: due ?? 0,
           interestRecorded: due != null,
+          estimatedUnrecordedInterest: due == null ? estimatedInterest : 0,
           fromStatement: bank != null,
           nextMonthDeferredInterest: 0,
           commercialClosing: commercialClosing,
@@ -194,6 +202,7 @@ extension LoanHistoryReplay on LoanCalculator {
       commercialAnnualRateInferred: bill.commercial.rateInferred,
       providentAnnualRateInferred: bill.provident.rateInferred,
       remainingTerms: terms,
+      remainingRepaymentBasis: (config: period, terms: terms - 1),
       commercialOpening: commercialOpening,
       commercialPrincipal: commercialPrincipal,
       commercialInterest: commercialInterest,

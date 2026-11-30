@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/extensions/string_extensions.dart';
 import '../../../../domain/models/loan_models.dart';
 import 'loan_plan_calendar_formatters.dart';
+import 'loan_plan_comparison_totals.dart';
 import 'loan_plan_formatters.dart';
 import 'loan_plan_display_row.dart';
 
@@ -13,12 +14,14 @@ class LoanMonthDetailContent extends StatelessWidget {
     required this.row,
     required this.displayed,
     required this.amountsMasked,
+    required this.originalExpectedInterest,
     required this.nextMonthBasePaymentReduction,
   });
 
   final LoanPlanRow row;
   final List<LoanPlanDisplayRow> displayed;
   final bool amountsMasked;
+  final double? originalExpectedInterest;
   final double? nextMonthBasePaymentReduction;
 
   String _money(double value) =>
@@ -74,6 +77,24 @@ class LoanMonthDetailContent extends StatelessWidget {
               LoanDetailItem('还款日期', amountsMasked ? '****' : prepaymentDates),
             ],
           ),
+          // 同月多笔分别展示交易后的金额，便于与计划中选中的任一行核对。
+          for (final (index, line) in displayed.indexed)
+            LoanDetailCard(
+              title: displayed.length == 1
+                  ? '还款汇总'
+                  : '还款汇总 · 第 ${index + 1} 笔后',
+              icon: Icons.payments_outlined,
+              items: [
+                for (final field
+                    in LoanPlanComparisonTotals.through(line)
+                        .repaymentFields(
+                          line,
+                          originalExpectedInterest: originalExpectedInterest,
+                        )
+                        .entries)
+                  LoanDetailItem(field.key, field.value.display(amountsMasked)),
+              ],
+            ),
           LoanDetailCard(
             title: '商贷月供构成',
             icon: Icons.account_balance_outlined,
@@ -151,10 +172,7 @@ class LoanMonthDetailContent extends StatelessWidget {
               _moneyItem('还款金额', row.usedPrepayment),
               _moneyItem('其中商贷提前还款', row.commercialPrepayment),
               _moneyItem('其中公积金提前还款', row.providentPrepayment),
-              if (row.prepaymentInterestRecorded)
-                _moneyItem('当日提前利息', row.prepaymentInterestDueNow)
-              else
-                LoanDetailItem('当日提前利息', amountsMasked ? '****' : '待核'),
+              _moneyItem('当日提前利息', row.prepaymentInterestForPlan),
             ],
           ),
           if (row.prepaymentDetails.isEmpty)
@@ -240,10 +258,7 @@ class LoanPrepaymentDetailCard extends StatelessWidget {
           LoanDetailItem('事件编号', detail.eventId!),
         LoanDetailItem('还贷日期', _date(detail.repaymentDate)),
         _moneyItem('还款金额', detail.amount),
-        if (detail.interestRecorded)
-          _moneyItem('当日提前利息', detail.interestDueNow)
-        else
-          LoanDetailItem('当日提前利息', amountsMasked ? '****' : '待核'),
+        _moneyItem('当日提前利息', detail.interestForPlan),
         if (detail.fromStatement && detail.interestRecorded)
           _moneyItem('实际扣款合计', detail.amount + detail.interestDueNow),
         if (!isArchived) _moneyItem('下月结转利息', detail.nextMonthDeferredInterest),
